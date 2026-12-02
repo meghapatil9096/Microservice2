@@ -8,6 +8,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestTemplate;
+import com.example.ecom_order_service.kafka.OrderPlacedEvent;
+import com.example.ecom_order_service.kafka.OrderProducer;
+import java.util.UUID;
 
 @Service
 public class OrderService {
@@ -15,59 +18,39 @@ public class OrderService {
     private final ProductClient productClient;
     private final RestTemplate restTemplate;
     private final RestClient restClient;
+    private final OrderProducer orderProducer;
 
-    public OrderService(ProductClient productClient, RestTemplate restTemplate, RestClient restClient) {
+    public OrderService(ProductClient productClient, RestTemplate restTemplate, RestClient restClient, OrderProducer orderProducer) {
         this.productClient = productClient;
         this.restTemplate = restTemplate;
         this.restClient = restClient;
+        this.orderProducer = orderProducer;
     }
 
 
-    public String placeOrder(Long productId){
-//        RestTemplate
-//        String response = restTemplate.getForObject("http://localhost:8081/product/"+productId, String.class);
 
-//        RestClient
-     /*   ResponseEntity<Product> entity = restClient.get()
-                .uri("http://localhost:8081/product/{productId}",productId)
-                .retrieve()
-                .toEntity(Product.class);
-    */
-
-        //onStatus Example
-       /* ResponseEntity<Product> entity = restClient.get()
-                .uri("http://localhost:8081/product/{productId}",productId)
-                .retrieve()
-                .onStatus(HttpStatusCode::is4xxClientError,((request, response) -> {
-                    throw new MyCustomRuntimeException(response.getStatusCode(),response.getHeaders());
-                }))
-                .toEntity(Product.class);
-
-        */
-
-    /*  Object exchange =  restClient.get()
-                .uri("http://localhost:8081/product/{productId}",productId)
-                .exchange((clientRequest, clientResponse) -> {
-                    if (clientResponse.getStatusCode().is4xxClientError()){
-                        throw new MyCustomRuntimeException(clientResponse.getStatusCode(),clientResponse.getHeaders());
-                    } else {
-                        return clientResponse.getBody();
-                    }
-                });
-     */
-     /* updateProduct(entity.getBody());
-        return entity.getBody()!=null && entity.getBody().getQuantity()>0?
-                "Order Placed Successfully" :
-                "Product out of stack";
-
-        */
+    public String placeOrder(Long productId) {
 
         Product product = productClient.getProduct(productId);
+
         int quantity = product.getQuantity();
+
+        if (quantity <= 0) {
+            return "Product out of stock";
+        }
+
         updateProduct(product);
-        return quantity>0?
-                "Order Placed Successfully" :
-                "Product out of stack";
+
+        OrderPlacedEvent event = new OrderPlacedEvent(
+                UUID.randomUUID().toString(),
+                product.getProductId(),
+                1,
+                "PLACED"
+        );
+
+        orderProducer.sendOrderEvent(event);
+
+        return "Order Placed Successfully";
     }
 
     private void updateProduct(Product product) {
